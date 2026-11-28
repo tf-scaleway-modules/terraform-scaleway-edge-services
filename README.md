@@ -31,8 +31,8 @@ A Terraform/OpenTofu module for Scaleway Edge Services (CDN, TLS, WAF) in front 
 
 ```hcl
 module "edge" {
-  source = "git::https://github.com/tf-scaleway-modules/terraform-scaleway-edge-services.git?ref=v1.0.0"
-
+  source  = "tf-scaleway-modules/edge-services/scaleway"
+  version = "~> 1.0"
   name   = "my-edge"
   origin = { s3 = { bucket_name = "my-assets", bucket_region = "fr-par" } }
 }
@@ -44,8 +44,8 @@ Read [Lock the origin down](#lock-the-origin-down) first: Edge Services can only
 
 ```hcl
 module "edge" {
-  source = "git::https://github.com/tf-scaleway-modules/terraform-scaleway-edge-services.git?ref=v1.0.0"
-
+  source  = "tf-scaleway-modules/edge-services/scaleway"
+  version = "~> 1.0"
   name   = "my-edge"
   origin = { s3 = { bucket_name = "my-assets", bucket_region = "fr-par" } }
   dns    = { fqdns = ["cdn.example.com"] }
