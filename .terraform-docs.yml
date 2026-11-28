@@ -1,0 +1,7 @@
+# Deterministic README generation: never read the (gitignored) provider lock
+# file, so local runs (lock file present after init) and CI (absent) render the
+# same Providers table (the constraint, not the locked version).
+formatter: "markdown table"
+
+settings:
+  lockfile: false

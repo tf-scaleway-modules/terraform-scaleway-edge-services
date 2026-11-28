@@ -1,0 +1,115 @@
+name: Integration
+
+# Integration test against a real Scaleway account (tests/integration/run.sh):
+# apply, server-side assertions, leak proof, empty second plan, guarded destroy, the
+# post-destroy plan assertion and the leftover listing (modes owner, complete and least). The keys are secrets of the environment scaleway-sandbox
+# (restricted to main and v* tags, created by the maintainers, see TESTING.md).
+# Never triggered by pull requests. Without the SCW_* secrets the job prints
+# SKIPPED and succeeds; the least-privilege run needs SCW_ACCESS_KEY_LEAST and
+# SCW_SECRET_KEY_LEAST and prints SKIPPED without them.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    branches: [main]
+    paths:
+      - "*.tf"
+      - "tests/**"
+      - ".github/workflows/integration.yml"
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The sandbox is shared: one run at a time.
+concurrency:
+  group: scaleway-sandbox
+  cancel-in-progress: false
+
+env:
+  # Same as the opentofu and scaleway pins of mise.toml.
+  TOFU_VERSION: "1.13.10"
+  SCW_VERSION: "2.66.2"
+
+jobs:
+  integration:
+    name: Integration (Scaleway sandbox)
+    if: github.repository == 'tf-scaleway-modules/terraform-scaleway-edge-services'
+    runs-on: ubuntu-24.04
+    # Measured 2 to 3 minutes (apply, default endpoint ready, destroy with one retry); the
+    # smoke checks wait up to 15 minutes each, so 45 minutes is well above.
+    timeout-minutes: 45
+    environment: scaleway-sandbox
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Check credentials
+        id: creds
+        env:
+          SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
+          SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+          SCW_DEFAULT_PROJECT_ID: ${{ secrets.SCW_DEFAULT_PROJECT_ID }}
+        run: |
+          if [ -z "$SCW_ACCESS_KEY" ] || [ -z "$SCW_SECRET_KEY" ] || [ -z "$SCW_DEFAULT_PROJECT_ID" ]; then
+            echo "integration: SKIPPED, SCW_ACCESS_KEY / SCW_SECRET_KEY / SCW_DEFAULT_PROJECT_ID are not set (TESTING.md)"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install tofu and scw (checksum verified)
+        if: steps.creds.outputs.present == 'true'
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/tofu_${TOFU_VERSION}_linux_amd64.zip"
+          curl -fsSLO "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/tofu_${TOFU_VERSION}_SHA256SUMS"
+          grep " tofu_${TOFU_VERSION}_linux_amd64.zip\$" "tofu_${TOFU_VERSION}_SHA256SUMS" | sha256sum -c -
+          unzip -q -o "tofu_${TOFU_VERSION}_linux_amd64.zip" tofu -d "$RUNNER_TEMP/bin"
+          curl -fsSLO "https://github.com/scaleway/scaleway-cli/releases/download/v${SCW_VERSION}/scaleway-cli_${SCW_VERSION}_linux_amd64"
+          curl -fsSLO "https://github.com/scaleway/scaleway-cli/releases/download/v${SCW_VERSION}/SHA256SUMS"
+          grep " scaleway-cli_${SCW_VERSION}_linux_amd64\$" SHA256SUMS | sha256sum -c -
+          install -m 0755 "scaleway-cli_${SCW_VERSION}_linux_amd64" "$RUNNER_TEMP/bin/scw"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Tool versions
+        if: steps.creds.outputs.present == 'true'
+        run: |
+          tofu version
+          scw version
+
+      - name: Integration test (owner keys)
+        if: steps.creds.outputs.present == 'true'
+        env:
+          SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
+          SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+          SCW_DEFAULT_PROJECT_ID: ${{ secrets.SCW_DEFAULT_PROJECT_ID }}
+          RUN_SUFFIX: ${{ github.run_id }}
+          MODE: owner
+        run: tests/integration/run.sh
+
+      - name: Examples test (examples/complete, owner keys)
+        if: steps.creds.outputs.present == 'true'
+        env:
+          SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
+          SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+          SCW_DEFAULT_PROJECT_ID: ${{ secrets.SCW_DEFAULT_PROJECT_ID }}
+          RUN_SUFFIX: ${{ github.run_id }}
+          MODE: complete
+        run: tests/integration/run.sh
+
+      - name: Integration test (least-privilege keys)
+        if: steps.creds.outputs.present == 'true'
+        env:
+          SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
+          SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+          SCW_DEFAULT_PROJECT_ID: ${{ secrets.SCW_DEFAULT_PROJECT_ID }}
+          SCW_ACCESS_KEY_LEAST: ${{ secrets.SCW_ACCESS_KEY_LEAST }}
+          SCW_SECRET_KEY_LEAST: ${{ secrets.SCW_SECRET_KEY_LEAST }}
+          RUN_SUFFIX: ${{ github.run_id }}
+          MODE: least
+        run: tests/integration/run.sh

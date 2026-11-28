@@ -1,0 +1,95 @@
+[settings]
+auto_install = true
+
+[tools]
+pre-commit = '4.3'
+git-cliff = '2.11.0'
+age = '1.2'
+sops = '3.11'
+shfmt = '3.12'
+yamlfmt = '0.20'
+opentofu = '1.13.10'
+terraform = '1.17.2'
+terraform-docs = '0.21.0'
+tflint = '0.56.0'
+# Security scanner run by `mise run scan` and the Trivy CI job; keep
+# equal to TRIVY_VERSION in .github/workflows/ci.yml.
+trivy = '0.76.2'
+# Shell linter for tests/integration/run.sh and scripts/.
+shellcheck = '0.11.0'
+# Scaleway CLI of the integration tests (server-side assertions, leftover listing).
+scaleway = '2.66.2'
+python = '3.13'
+# Runtime of the openspec CLI and required by mise's npm backend to install
+# it; same major as the node runtime of the OpenSpec CI job (.github/workflows/ci.yml).
+node = '24.22.1'
+# Spec-driven development CLI (openspec/, .claude/skills/openspec-*). The
+# skills shell out to `openspec`, so it must be on PATH. Keep equal to
+# OPENSPEC_VERSION in .github/workflows/ci.yml.
+"npm:@fission-ai/openspec" = '1.14.3'
+
+[tasks.rm-cache]
+run = 'find . -type d -name ".terramate-cache" -prune -exec rm -rf {} \;'
+
+[tasks.rm-terraform]
+run = 'find . -type d -name ".terraform" -prune -exec rm -rf {} \;'
+
+[tasks.rm-lock]
+run = 'find . -type f -name ".terraform.lock.hcl" -prune -exec rm -rf {} \;'
+
+[tasks.rm-all]
+run = '''
+find . -type d -name ".terramate-cache" -prune -exec rm -rf {} \;
+find . -type d -name ".terraform" -prune -exec rm -rf {} \;
+find . -type f -name ".terraform.lock.hcl" -prune -exec rm -rf {} \;
+find . -type f -name "terraform.tfstate*" -prune -exec rm -rf {} \;
+'''
+
+[tasks.changelog]
+description = "Update CHANGELOG.md (fetches all tags first)"
+run = '''
+git-cliff --config .cliff.toml --output CHANGELOG.md
+'''
+
+[tasks.spec-validate]
+description = "Validate OpenSpec specs and change proposals (openspec validate --all --strict)"
+run = 'openspec validate --all --strict'
+
+# The stores are the `references:` of openspec/config.yaml; registered once per
+# machine, reusing a ghorg checkout or cloning into ${OPENSPEC_STORES_DIR:-~/openspec}.
+[tasks.spec-setup]
+description = "Register the OpenSpec stores referenced by openspec/config.yaml (clone if needed), then openspec doctor"
+run = 'scripts/openspec-setup.sh'
+
+[tasks.test]
+description = "Unit tests (tofu test, mock provider, no account)"
+run = 'tofu test'
+
+[tasks.scan]
+description = "Security scanner (same as CI): trivy config and trivy fs"
+run = '''
+set -eu
+trivy config --quiet --exit-code 1 --severity MEDIUM,HIGH,CRITICAL --ignorefile .trivyignore.yaml --skip-dirs '**/.terraform' .
+trivy fs --quiet --exit-code 1 --scanners vuln,secret --skip-dirs '**/.terraform' .
+'''
+
+# Needs a Scaleway sandbox account (TESTING.md); pass the keys for the command
+# only, from your secret store or mise.local.toml.
+[tasks.test-integration]
+description = "Integration tests against a real Scaleway account: owner, then least privilege when SCW_ACCESS_KEY_LEAST is set (see TESTING.md)"
+run = '''
+set -eu
+: "${SCW_ACCESS_KEY:?set SCW_ACCESS_KEY (TESTING.md)}" "${SCW_SECRET_KEY:?set SCW_SECRET_KEY}" "${SCW_DEFAULT_PROJECT_ID:?set SCW_DEFAULT_PROJECT_ID}"
+MODE=owner tests/integration/run.sh
+MODE=least tests/integration/run.sh
+'''
+
+# Applies examples/complete for real (Starter plan, a CNAME under tfmod-it.leminnov.net), with the
+# same pre-flight, DNS guard, checks and post-destroy plan assertion as the integration test.
+[tasks.test-examples]
+description = "Apply examples/complete on a real Scaleway account: checks, empty second plan, destroy, plan back to unknown_name (see TESTING.md)"
+run = '''
+set -eu
+: "${SCW_ACCESS_KEY:?set SCW_ACCESS_KEY (TESTING.md)}" "${SCW_SECRET_KEY:?set SCW_SECRET_KEY}" "${SCW_DEFAULT_PROJECT_ID:?set SCW_DEFAULT_PROJECT_ID}"
+MODE=complete tests/integration/run.sh
+'''

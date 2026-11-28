@@ -1,0 +1,189 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+
+permissions:
+  contents: read
+
+env:
+  TOFU_VERSION: "1.13.10"
+  TFLINT_VERSION: "0.56.0"
+  TRIVY_VERSION: "0.76.2"
+  GIT_CLIFF_VERSION: "2.11.0"  # same as the git-cliff pin in mise.toml
+
+jobs:
+  validate-opentofu:
+    name: OpenTofu Validate
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1.0.8
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+
+      - name: OpenTofu Init
+        run: tofu init -backend=false
+
+      - name: OpenTofu Validate
+        run: tofu validate
+
+      - name: OpenTofu Format Check
+        run: tofu fmt -check -recursive
+
+      # Unit suite: mock provider, no account and no key.
+      - name: OpenTofu Unit Tests
+        run: tofu test
+
+  validate-examples:
+    name: Validate Examples
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1.0.8
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+
+      - name: Validate every example and the integration fixture
+        run: |
+          set -eu
+          for d in examples/*/ tests/integration/; do
+            echo "::: validating $d"
+            (cd "$d" && tofu init -backend=false && tofu validate)
+          done
+
+  security-trivy:
+    name: Trivy
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Trivy misconfigurations
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v${{ env.TRIVY_VERSION }}
+          scan-type: config
+          scan-ref: .
+          trivyignores: .trivyignore.yaml
+          severity: MEDIUM,HIGH,CRITICAL
+          exit-code: "1"
+          skip-dirs: "**/.terraform"
+
+      - name: Trivy secrets and vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v${{ env.TRIVY_VERSION }}
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret
+          severity: MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          skip-dirs: "**/.terraform"
+
+  validate-tflint:
+    name: TFLint
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup TFLint
+        uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4.1.1
+        with:
+          tflint_version: v${{ env.TFLINT_VERSION }}
+
+      - name: TFLint Init
+        run: tflint --init
+
+      - name: TFLint
+        run: tflint --recursive
+
+  # =============================================================================
+  # CHANGELOG VERIFICATION - CHANGELOG.md must be up to date (fails the job)
+  # =============================================================================
+  verify-changelog:
+    name: Verify CHANGELOG
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Generate CHANGELOG
+        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
+        with:
+          version: v${{ env.GIT_CLIFF_VERSION }}
+          config: .cliff.toml
+          args: --output CHANGELOG.generated.md
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+
+      - name: Check CHANGELOG diff
+        run: |
+          echo "Verifying CHANGELOG.md is up to date..."
+          if ! diff -q CHANGELOG.md CHANGELOG.generated.md > /dev/null 2>&1; then
+            echo "::error::CHANGELOG.md is outdated: run 'git-cliff --output CHANGELOG.md' and commit it before tagging"
+            diff CHANGELOG.md CHANGELOG.generated.md || true
+            exit 1
+          fi
+          echo "CHANGELOG.md is up to date"
+
+  # =============================================================================
+  # CREATE RELEASE - Generate release with changelog
+  # =============================================================================
+  create-release:
+    name: Create Release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    needs: [validate-opentofu, validate-examples, validate-tflint, security-trivy, verify-changelog]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Generate release notes
+        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
+        with:
+          version: v${{ env.GIT_CLIFF_VERSION }}
+          config: .cliff.toml
+          args: --latest --strip header
+        env:
+          OUTPUT: RELEASE_NOTES.md
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+
+      - name: Show release notes
+        run: cat RELEASE_NOTES.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          name: "Release ${{ github.ref_name }}"
+          body_path: RELEASE_NOTES.md
+          generate_release_notes: false
+          files: |
+            CHANGELOG.md
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
