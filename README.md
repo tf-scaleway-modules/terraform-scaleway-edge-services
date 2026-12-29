@@ -150,14 +150,14 @@ See [TESTING.md](TESTING.md): `mise run test` (unit), `mise run test-integration
 ## Requirements
 
 | Name | Version |
-|------|---------|
+| ---- | ------- |
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.11.0 |
 | <a name="requirement_scaleway"></a> [scaleway](#requirement\_scaleway) | ~> 2.93 |
 
 ## Providers
 
 | Name | Version |
-|------|---------|
+| ---- | ------- |
 | <a name="provider_scaleway"></a> [scaleway](#provider\_scaleway) | ~> 2.93 |
 
 ## Modules
@@ -167,7 +167,7 @@ No modules.
 ## Resources
 
 | Name | Type |
-|------|------|
+| ---- | ---- |
 | [scaleway_edge_services_backend_stage.this](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/resources/edge_services_backend_stage) | resource |
 | [scaleway_edge_services_cache_stage.this](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/resources/edge_services_cache_stage) | resource |
 | [scaleway_edge_services_dns_stage.this](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/resources/edge_services_dns_stage) | resource |
@@ -180,7 +180,7 @@ No modules.
 ## Inputs
 
 | Name | Description | Type | Default | Required |
-|------|-------------|------|---------|:--------:|
+| ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_cache"></a> [cache](#input\_cache) | Cache stage: `ttl` (seconds, whole number of at least 1; the provider default 3600) and `include_cookies` (store responses to requests with cookies). `null` removes the stage. | <pre>object({<br/>    ttl             = optional(number, 3600)<br/>    include_cookies = optional(bool, false)<br/>  })</pre> | `{}` | no |
 | <a name="input_description"></a> [description](#input\_description) | Description of the pipeline. `null` sets none. | `string` | `null` | no |
 | <a name="input_dns"></a> [dns](#input\_dns) | DNS stage (always present, it is the head of the pipeline): `fqdns` are custom domains (unique, lowercase), empty serves the<br/>default endpoint (`default_fqdn` output) only. The module creates no DNS record: point a CNAME of each domain at<br/>`default_fqdn` yourself, and remove it yourself when the module is destroyed (a dangling CNAME is a subdomain-takeover risk).<br/>`wildcard_domain` serves the subdomains too; it needs a custom certificate and a plan other than starter. | <pre>object({<br/>    fqdns           = optional(list(string), [])<br/>    wildcard_domain = optional(bool, false)<br/>  })</pre> | `{}` | no |
@@ -194,7 +194,7 @@ No modules.
 ## Outputs
 
 | Name | Description |
-|------|-------------|
+| ---- | ----------- |
 | <a name="output_backend_stage_id"></a> [backend\_stage\_id](#output\_backend\_stage\_id) | The ID of the backend stage (the origin). |
 | <a name="output_cache_stage_id"></a> [cache\_stage\_id](#output\_cache\_stage\_id) | The ID of the cache stage, or null when cache = null. |
 | <a name="output_certificate_expires_at"></a> [certificate\_expires\_at](#output\_certificate\_expires\_at) | Expiration date of the TLS certificate, or null without a TLS stage (a managed certificate is issued after the CNAME of the custom domain resolves). |
